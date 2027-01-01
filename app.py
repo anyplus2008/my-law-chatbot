@@ -4,8 +4,8 @@ from google.genai import types
 import requests
 
 # 1. API 키 입력 (본인의 키를 넣으세요)
-GEMINI_API_KEY = "AQ.Ab8RN6LgbHtX9C9koNh_LnDsfTovMeUHS3dIqhzpBEToSzjg7Q"
-PUBLIC_DATA_API_KEY = "9c3f090bef5ce42a8a4bf40576a1d9501097a0962d1c50877df63dc3bf824d57"
+GEMINI_API_KEY = "st.secrets["GEMINI_API_KEY"]"
+PUBLIC_DATA_API_KEY = "st.secrets["PUBLIC_DATA_API_KEY"]"
 
 # 2. 국가법령정보센터 검색 함수
 def search_law(keyword: str) -> str:
@@ -22,7 +22,7 @@ def search_law(keyword: str) -> str:
     }
     response = requests.get(url, params=params)
     return response.text
-LAW_OC_ID = "ohlilope"
+LAW_OC_ID = "st.secrets["LAW_OC_ID"]"
 
 def search_moef_interpretation(keyword: str) -> str:
     """키워드를 입력받아 재정경제부(기획재정부) 소관 법령해석 사례 목록을 조회합니다."""
