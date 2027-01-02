@@ -15,7 +15,8 @@ LAW_OC_ID = st.secrets["LAW_OC_ID"]
 # 2. 공공데이터 및 법제처 API 함수 (법령 + 기획재정부 예규/해석례 + 조세심판원 결정례 + 판례)
 def search_law(keyword: str) -> str:
     """법령 이름이나 검색어를 입력받아 국가법령정보센터에서 관련 법령 목록을 조회합니다."""
-    url = "http://data.go.kr"
+    domain = "apis.data.go.kr"
+    url = "http://" + domain + "/1170000/law/lawSearchList.do"
     params = {
         "serviceKey": PUBLIC_DATA_API_KEY,
         "target": "law",
@@ -28,7 +29,8 @@ def search_law(keyword: str) -> str:
 
 def search_moef_interpretation(keyword: str) -> str:
     """키워드를 입력받아 재정경제부(기획재정부) 소관 법령해석 사례(예규/질의회신) 목록을 조회합니다."""
-    url = "http://www.law.go.kr/DRF/lawSearch.do"
+    domain = "www.law.go.kr"
+    url = "http://" + domain + "/DRF/lawSearch.do"
     params = {
         "OC": LAW_OC_ID,
         "target": "moefCgmExpc",
@@ -42,7 +44,8 @@ def search_moef_interpretation(keyword: str) -> str:
 
 def get_moef_interpretation_detail(expc_id: str) -> str:
     """기획재정부 법령해석 일련번호(ID)를 입력받아 질의요지, 회답, 이유 본문을 조회합니다."""
-    url = "http://www.law.go.kr/DRF/lawService.do"
+    domain = "www.law.go.kr"
+    url = "http://" + domain + "/DRF/lawService.do"
     params = {
         "OC": LAW_OC_ID,
         "target": "moefCgmExpc",
@@ -53,7 +56,8 @@ def get_moef_interpretation_detail(expc_id: str) -> str:
 
 def search_tax_tribunal_decisions(keyword: str) -> str:
     """키워드를 입력받아 조세심판원 특별행정심판재결례(결정례) 목록을 최신순으로 조회합니다."""
-    url = "http://www.law.go.kr/DRF/lawSearch.do"
+    domain = "www.law.go.kr"
+    url = "http://" + domain + "/DRF/lawSearch.do"
     params = {
         "OC": LAW_OC_ID,
         "target": "ttSpecialDecc",
@@ -68,7 +72,8 @@ def search_tax_tribunal_decisions(keyword: str) -> str:
 
 def get_tax_tribunal_detail(decision_id: str) -> str:
     """조세심판원 재결례 일련번호(ID)를 입력받아 주문, 청구취지, 판단 이유 본문을 조회합니다."""
-    url = "http://www.law.go.kr/DRF/lawService.do"
+    domain = "www.law.go.kr"
+    url = "http://" + domain + "/DRF/lawService.do"
     params = {
         "OC": LAW_OC_ID,
         "target": "ttSpecialDecc",
@@ -79,7 +84,8 @@ def get_tax_tribunal_detail(decision_id: str) -> str:
 
 def search_precedents(keyword: str) -> str:
     """키워드를 입력받아 대법원 및 각급 법원의 판례 목록을 최신순으로 조회합니다."""
-    url = "http://www.law.go.kr/DRF/lawSearch.do"
+    domain = "www.law.go.kr"
+    url = "http://" + domain + "/DRF/lawSearch.do"
     params = {
         "OC": LAW_OC_ID,
         "target": "prec",
@@ -94,7 +100,8 @@ def search_precedents(keyword: str) -> str:
 
 def get_precedent_detail(prec_id: str) -> str:
     """판례 일련번호(ID)를 입력받아 판시사항, 판결요지, 참조조문, 판례내용 본문을 조회합니다."""
-    url = "http://www.law.go.kr/DRF/lawService.do"
+    domain = "www.law.go.kr"
+    url = "http://" + domain + "/DRF/lawService.do"
     params = {
         "OC": LAW_OC_ID,
         "target": "prec",
@@ -269,7 +276,6 @@ if prompt := st.chat_input("궁금한 세법·법령 쟁점이나 첨부 문서�
 
                 history_contents.append(types.Content(role="user", parts=current_parts))
 
-                # 법령 + 기획재정부 해석례 + 조세심판원 결정례 + 법원 판례 (목록+상세본문) 전체 연결
                 all_tools = [
                     search_law,
                     search_moef_interpretation,
@@ -277,6 +283,3 @@ if prompt := st.chat_input("궁금한 세법·법령 쟁점이나 첨부 문서�
                     search_tax_tribunal_decisions,
                     get_tax_tribunal_detail,
                     search_precedents,
-                    get_precedent_detail
-                ]
-
