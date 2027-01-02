@@ -97,21 +97,29 @@ def make_txt(title: str, messages: list) -> str:
 import json, base64
 
 def load_chats_from_github(token: str, repo: str) -> dict:
-    url = f"https://github.com{repo}/contents/chat_history.json"
-    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
-    res = requests.get(url, headers=headers)
-    if res.status_code == 200:
-        content = base64.b64decode(res.json()["content"]).decode("utf-8")
-        return json.loads(content)
+    try:
+        base = "https://" + "https://github.com"
+        url = f"{base}{repo}/contents/chat_history.json"
+        headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+        res = requests.get(url, headers=headers, timeout=10)
+        if res.status_code == 200:
+            content = base64.b64decode(res.json()["content"]).decode("utf-8")
+            return json.loads(content)
+    except Exception:
+        pass
     return {}
 
 def save_chats_to_github(token: str, repo: str, sessions: dict):
-    url = f"https://github.com{repo}/contents/chat_history.json"
-    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
-    get_res = requests.get(url, headers=headers)
-    sha = get_res.json().get("sha") if get_res.status_code == 200 else None
-    encoded = base64.b64encode(json.dumps(sessions, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")
-    payload = {"message": "Update chat history", "content": encoded}
-    if sha:
-        payload["sha"] = sha
-    requests.put(url, headers=headers, json=payload)
+    try:
+        base = "https://" + "https://github.com"
+        url = f"{base}{repo}/contents/chat_history.json"
+        headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+        get_res = requests.get(url, headers=headers, timeout=10)
+        sha = get_res.json().get("sha") if get_res.status_code == 200 else None
+        encoded = base64.b64encode(json.dumps(sessions, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")
+        payload = {"message": "Update chat history", "content": encoded}
+        if sha:
+            payload["sha"] = sha
+        requests.put(url, headers=headers, json=payload, timeout=10)
+    except Exception:
+        pass
