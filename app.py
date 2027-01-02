@@ -2,6 +2,8 @@ import streamlit as st
 from google import genai
 from google.genai import types
 import requests, uuid, tempfile, os, time
+from io import BytesIO
+from docx import Document
 
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 PUBLIC_DATA_API_KEY = st.secrets["PUBLIC_DATA_API_KEY"]
@@ -39,6 +41,24 @@ def search_precedents(keyword: str) -> str:
 def get_precedent_detail(prec_id: str) -> str:
     """법원 판례 본문 조회"""
     return _call_law_api("lawService.do", {"OC": LAW_OC_ID, "target": "prec", "type": "JSON", "ID": prec_id})
+
+def make_docx(title: str, messages: list) -> BytesIO:
+    doc = Document()
+    doc.add_heading(f"법령·예규·심판례·판례 검토 보고서: {title}", level=1)
+    for m in messages:
+        doc.add_heading("질문" if m["role"] == "user" else "AI 검토 답변", level=2)
+        doc.add_paragraph(m["content"])
+    buf = BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+    return buf
+
+def make_txt(title: str, messages: list) -> str:
+    lines = [f"=== 법령·예규·심판례·판례 검토 보고서: {title} ===\n"]
+    for m in messages:
+        tag = "[질문]" if m["role"] == "user" else "[AI 검토 답변]"
+        lines.append(f"{tag}\n{m['content']}\n" + "-" * 40 + "\n")
+    return "\n".join(lines)
 
 SYSTEM_INSTRUCTION = """당신은 조세·법률 전문 AI입니다. 질문에 답할 때 반드시 아래 도구들을 함께 호출하여 근거를 입체적으로 조회하세요:
 1. 관련 법령 (search_law)
@@ -112,9 +132,20 @@ with st.sidebar:
             st.rerun()
 
 cur_sess = st.session_state.chat_sessions[st.session_state.current_session_id]
-for msg in cur_sess["messages"]:
+
+if cur_sess["messages"]:
+    dc1, dc2 = st.columns(2)
+    dc1.download_button("📥 전체 대화 워드(.docx)", data=make_docx(cur_sess["title"], cur_sess["messages"]), file_name=f"{cur_sess['title']}.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", use_container_width=True)
+    dc2.download_button("📄 전체 대화 텍스트(.txt)", data=make_txt(cur_sess["title"], cur_sess["messages"]), file_name=f"{cur_sess['title']}.txt", mime="text/plain", use_container_width=True)
+    st.divider()
+
+for idx, msg in enumerate(cur_sess["messages"]):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+        if msg["role"] == "assistant":
+            bc1, bc2, _ = st.columns([0.25, 0.25, 0.5])
+            bc1.download_button("워드(.docx)", data=make_docx(f"답변_{idx}", [msg]), file_name=f"검토답변_{idx}.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", key=f"dx_{st.session_state.current_session_id}_{idx}")
+            bc2.download_button("텍스트(.txt)", data=msg["content"], file_name=f"검토답변_{idx}.txt", mime="text/plain", key=f"tx_{st.session_state.current_session_id}_{idx}")
 
 if prompt := st.chat_input("궁금한 세법·법령 쟁점이나 첨부 문서에 대해 물어보세요"):
     if not cur_sess["messages"]:
