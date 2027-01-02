@@ -3,12 +3,13 @@ from io import BytesIO
 from xml.sax.saxutils import escape
 
 def _call_law_api(endpoint: str, params: dict) -> str:
-    return requests.get(f"http://law.go.kr{endpoint}", params=params).text
+    base = "http://" + "www.law.go.kr/DRF/"
+    return requests.get(base + endpoint, params=params).text
 
 def create_law_tools(public_key: str, oc_id: str):
     def search_law(keyword: str) -> str:
         """관련 법령 목록 조회"""
-        url = "http://data.go.kr"
+        url = "http://" + "apis.data.go.kr/1170000/law/lawSearchList.do"
         params = {"serviceKey": public_key, "target": "law", "query": keyword, "numOfRows": "5", "pageNo": "1", "type": "JSON"}
         return requests.get(url, params=params).text
 
@@ -72,9 +73,15 @@ def make_clean_docx(title: str, messages: list) -> bytes:
             body_xml.append(line_to_xml(ln))
         body_xml.append("<w:p/>")
 
-    doc_xml = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://openxmlformats.org"><w:body>{"".join(body_xml)}</w:body></w:document>'
-    content_types = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://openxmlformats.org"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
-    rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://openxmlformats.org"><Relationship Id="rId1" Type="http://openxmlformats.org" Target="word/document.xml"/></Relationships>'
+    s = "http://" + "schemas.openxmlformats.org/"
+    w_ns = s + "wordprocessingml/2006/main"
+    ct_ns = s + "package/2006/content-types"
+    rel_ns = s + "package/2006/relationships"
+    doc_rel = s + "officeDocument/2006/relationships/officeDocument"
+
+    doc_xml = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{w_ns}"><w:body>{"".join(body_xml)}</w:body></w:document>'
+    content_types = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="{ct_ns}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    rels = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{rel_ns}"><Relationship Id="rId1" Type="{doc_rel}" Target="word/document.xml"/></Relationships>'
 
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
