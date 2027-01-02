@@ -154,7 +154,7 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                 history_contents.append(types.Content(role="user", parts=current_parts))
 
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=history_contents,
                     config=types.GenerateContentConfig(
                         tools=[search_law, search_moef_interpretation],
