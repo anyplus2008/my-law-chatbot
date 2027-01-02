@@ -8,20 +8,23 @@ GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 PUBLIC_DATA_API_KEY = st.secrets["PUBLIC_DATA_API_KEY"]
 LAW_OC_ID = st.secrets["LAW_OC_ID"]
 
-SYSTEM_INSTRUCTION = """당신은 조세·법률 전문 AI입니다. 질문에 답할 때 반드시 아래 도구들을 함께 호출하여 근거를 입체적으로 조회하세요:
-1. 관련 법령 (search_law)
-2. 기획재정부 예규·법령해석 (search_moef_interpretation 및 상세 본문)
-3. 조세심판원 결정례 (search_tax_tribunal_decisions 및 상세 본문)
-4. 법원 판례 (search_precedents 및 상세 본문)
+SYSTEM_INSTRUCTION = """당신은 조세·법률 전문 AI입니다.
+[매우 중요: API 검색어 규칙]
+국가법령정보센터 API는 긴 문장으로 검색하면 결과가 나오지 않습니다. 도구를 호출할 때 `keyword`에는 반드시 **핵심 명사 1~2단어**만 넣으세요! (예: '업무용승용차운행일지 미작성시 임원 상여처분' -> '업무용승용차', '운행기록부', '상여처분'으로 각각 검색)
+
+질문에 답할 때 반드시 아래 도구를 모두 호출해 근거를 확인하세요:
+1. 관련 법령 (`search_law`)
+2. 국세청 예규 및 기획재정부 해석 (`search_tax_rulings` 및 상세 본문)
+3. 조세심판원 결정례 (`search_tax_tribunal_decisions` 및 상세 본문)
+4. 법원 판례 (`search_precedents` 및 상세 본문)
 
 답변은 반드시 아래 목차로 구분해 정리하세요:
 - **[핵심 검토 요약]**
 - **[관련 법령]**
-- **[기획재정부 예규·법령해석]** (문서번호/일자 및 요지)
+- **[국세청 예규·기획재정부 법령해석]** (문서번호/일자 및 요지)
 - **[조세심판원 결정례]** (청구번호/의결일자 및 판단 요지)
 - **[법원 판례]** (사건번호/선고일자 및 판결요지)
-- **[실무 시사점 및 보완 방향]**
-조회 결과가 없는 항목은 지어내지 말고 '해당 키워드로 조회된 최신 사례가 없습니다'라고 명시하세요."""
+- **[실무 시사점 및 보완 방향]**"""
 
 if "chat_sessions" not in st.session_state:
     fid = str(uuid.uuid4())
@@ -33,14 +36,18 @@ if "uploader_key" not in st.session_state:
     st.session_state.uploader_key = 0
 
 st.title("⚖️ 나만의 법령·예규·심판례·판례 제미나이")
-st.caption("국가법령정보센터(법령·예규·조세심판원 결정례·판례) 실시간 연동")
+st.caption("국가법령정보센터(법령·국세청/기재부 예규·조세심판원 결정례·판례) 실시간 연동")
 
 with st.sidebar:
+    # 새 질문 시작 시 기존 첨부파일 목록도 깨끗하게 초기화
     if st.button("➕ 새 질문 시작하기", use_container_width=True):
         nid = str(uuid.uuid4())
         st.session_state.chat_sessions[nid] = {"title": "새 법령·판례 검색", "messages": []}
         st.session_state.current_session_id = nid
+        st.session_state.stored_files = {}
+        st.session_state.uploader_key += 1
         st.rerun()
+
     st.divider()
     st.subheader("💬 이전 질문 목록")
     for sid, sdata in reversed(list(st.session_state.chat_sessions.items())):
@@ -55,6 +62,7 @@ with st.sidebar:
                 nid = str(uuid.uuid4())
                 st.session_state.chat_sessions[nid] = {"title": "새 법령·판례 검색", "messages": []}
                 st.session_state.current_session_id = nid
+                st.session_state.stored_files = {}
             elif is_cur:
                 st.session_state.current_session_id = list(st.session_state.chat_sessions.keys())[-1]
             st.rerun()
@@ -105,7 +113,7 @@ if prompt := st.chat_input("궁금한 세법·법령 쟁점이나 첨부 문서�
         st.markdown(user_disp)
 
     with st.chat_message("assistant"):
-        with st.spinner("법령·예규·조세심판원 결정례·판례를 동시 조회하여 분석 중..."):
+        with st.spinner("법령·국세청 예규·조세심판원 결정례·판례를 동시 조회 중..."):
             g_files = []
             try:
                 client = genai.Client(api_key=GEMINI_API_KEY)
