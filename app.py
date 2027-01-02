@@ -130,7 +130,7 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                         types.Content(role=role, parts=[types.Part.from_text(text=m["content"])])
                     )
                 
-                # 현재 질문 및 첨부파일 구성 (대용량 PDF 지원을 위해 Files API 사용)
+                # 현재 질문 및 첨부파일 구성
                 current_parts = [types.Part.from_text(text=prompt)]
                 uploaded_gemini_file = None
                 
@@ -142,7 +142,14 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                     
                     uploaded_gemini_file = client.files.upload(file=tmp_path)
                     os.remove(tmp_path)
-                    current_parts.append(uploaded_gemini_file)
+                    
+                    # 핵심 수정: Part.from_uri로 파일 URI와 MIME 타입을 명시적으로 전달
+                    current_parts.append(
+                        types.Part.from_uri(
+                            file_uri=uploaded_gemini_file.uri,
+                            mime_type=uploaded_file.type,
+                        )
+                    )
 
                 history_contents.append(types.Content(role="user", parts=current_parts))
 
@@ -164,5 +171,4 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                 st.rerun()
 
             except Exception as e:
-                # 숨겨진 실제 오류 원인을 화면에 정확히 표시
                 st.error(f"상세 오류 내용: {repr(e)}")
