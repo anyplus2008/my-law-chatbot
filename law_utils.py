@@ -8,21 +8,23 @@ def _call_law_api(endpoint: str, params: dict) -> str:
 
 def create_law_tools(public_key: str, oc_id: str):
     def search_law(keyword: str) -> str:
-        """관련 법령 목록 조회"""
+        """관련 법령 목록 조회 (keyword는 1~2단어 핵심 명사 사용)"""
         url = "http://" + "apis.data.go.kr/1170000/law/lawSearchList.do"
         params = {"serviceKey": public_key, "target": "law", "query": keyword, "numOfRows": "5", "pageNo": "1", "type": "JSON"}
         return requests.get(url, params=params).text
 
-    def search_moef_interpretation(keyword: str) -> str:
-        """기획재정부 예규/법령해석 목록 조회"""
-        return _call_law_api("lawSearch.do", {"OC": oc_id, "target": "moefCgmExpc", "type": "JSON", "search": "2", "query": keyword, "display": "5", "page": "1"})
+    def search_tax_rulings(keyword: str) -> str:
+        """국세청 예규/질의회신 및 기획재정부 세법해석 목록 동시 조회 (keyword는 '업무용승용차', '상여처분' 등 1~2단어 핵심 키워드만 입력)"""
+        nts = _call_law_api("lawSearch.do", {"OC": oc_id, "target": "ntsCgmExpc", "type": "JSON", "search": "2", "query": keyword, "display": "5", "page": "1", "sort": "ddes"})
+        moef = _call_law_api("lawSearch.do", {"OC": oc_id, "target": "moefCgmExpc", "type": "JSON", "search": "2", "query": keyword, "display": "5", "page": "1", "sort": "ddes"})
+        return f"[국세청 예규 결과]\n{nts}\n\n[기획재정부 해석 결과]\n{moef}"
 
-    def get_moef_interpretation_detail(expc_id: str) -> str:
-        """기획재정부 법령해석 본문 조회"""
-        return _call_law_api("lawService.do", {"OC": oc_id, "target": "moefCgmExpc", "type": "JSON", "ID": expc_id})
+    def get_tax_ruling_detail(target: str, expc_id: str) -> str:
+        """예규/법령해석 상세 본문 조회 (target은 'ntsCgmExpc' 또는 'moefCgmExpc', expc_id는 일련번호)"""
+        return _call_law_api("lawService.do", {"OC": oc_id, "target": target, "type": "JSON", "ID": expc_id})
 
     def search_tax_tribunal_decisions(keyword: str) -> str:
-        """조세심판원 결정례 목록 조회"""
+        """조세심판원 결정례 목록 조회 (keyword는 1~2단어 핵심 명사만 입력)"""
         return _call_law_api("lawSearch.do", {"OC": oc_id, "target": "ttSpecialDecc", "type": "JSON", "search": "2", "query": keyword, "display": "5", "page": "1", "sort": "ddes"})
 
     def get_tax_tribunal_detail(decision_id: str) -> str:
@@ -30,14 +32,14 @@ def create_law_tools(public_key: str, oc_id: str):
         return _call_law_api("lawService.do", {"OC": oc_id, "target": "ttSpecialDecc", "type": "JSON", "ID": decision_id})
 
     def search_precedents(keyword: str) -> str:
-        """법원 판례 목록 조회"""
+        """법원 판례 목록 조회 (keyword는 1~2단어 핵심 명사만 입력)"""
         return _call_law_api("lawSearch.do", {"OC": oc_id, "target": "prec", "type": "JSON", "search": "2", "query": keyword, "display": "5", "page": "1", "sort": "ddes"})
 
     def get_precedent_detail(prec_id: str) -> str:
         """법원 판례 본문 조회"""
         return _call_law_api("lawService.do", {"OC": oc_id, "target": "prec", "type": "JSON", "ID": prec_id})
 
-    return [search_law, search_moef_interpretation, get_moef_interpretation_detail, search_tax_tribunal_decisions, get_tax_tribunal_detail, search_precedents, get_precedent_detail]
+    return [search_law, search_tax_rulings, get_tax_ruling_detail, search_tax_tribunal_decisions, get_tax_tribunal_detail, search_precedents, get_precedent_detail]
 
 def make_clean_docx(title: str, messages: list) -> bytes:
     def line_to_xml(line: str, is_title: bool = False) -> str:
@@ -74,11 +76,7 @@ def make_clean_docx(title: str, messages: list) -> bytes:
         body_xml.append("<w:p/>")
 
     s = "http://" + "schemas.openxmlformats.org/"
-    w_ns = s + "wordprocessingml/2006/main"
-    ct_ns = s + "package/2006/content-types"
-    rel_ns = s + "package/2006/relationships"
-    doc_rel = s + "officeDocument/2006/relationships/officeDocument"
-
+    w_ns, ct_ns, rel_ns, doc_rel = s + "wordprocessingml/2006/main", s + "package/2006/content-types", s + "package/2006/relationships", s + "officeDocument/2006/relationships/officeDocument"
     doc_xml = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="{w_ns}"><w:body>{"".join(body_xml)}</w:body></w:document>'
     content_types = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="{ct_ns}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
     rels = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{rel_ns}"><Relationship Id="rId1" Type="{doc_rel}" Target="word/document.xml"/></Relationships>'
