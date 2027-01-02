@@ -143,7 +143,6 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                     uploaded_gemini_file = client.files.upload(file=tmp_path)
                     os.remove(tmp_path)
                     
-                    # 핵심 수정: Part.from_uri로 파일 URI와 MIME 타입을 명시적으로 전달
                     current_parts.append(
                         types.Part.from_uri(
                             file_uri=uploaded_gemini_file.uri,
