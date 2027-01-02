@@ -5,6 +5,7 @@ import requests
 import uuid
 import tempfile
 import os
+import time
 
 # 1. API 키 불러오기
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -51,7 +52,7 @@ if "chat_sessions" not in st.session_state:
     st.session_state.current_session_id = first_id
 
 if "stored_files" not in st.session_state:
-    st.session_state.stored_files = {}  # {파일명: {"bytes": ..., "type": ...}}
+    st.session_state.stored_files = {}
 
 if "uploader_key" not in st.session_state:
     st.session_state.uploader_key = 0
@@ -98,7 +99,6 @@ with st.sidebar:
     st.divider()
     st.header("📎 문서/이미지 누적 첨부")
     
-    # 여러 번 나누어 올려도 계속 누적되는 업로더
     new_files = st.file_uploader(
         "파일을 선택하세요 (여러 번 추가 가능)", 
         type=["pdf", "png", "jpg", "jpeg", "txt"],
@@ -115,7 +115,6 @@ with st.sidebar:
         st.session_state.uploader_key += 1
         st.rerun()
 
-    # 현재 누적된 파일 목록 표시 및 개별/전체 삭제
     if st.session_state.stored_files:
         st.success(f"현재 첨부된 파일: 총 {len(st.session_state.stored_files)}개")
         for fname in list(st.session_state.stored_files.keys()):
@@ -171,7 +170,6 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서들에 대해
                 
                 current_parts = [types.Part.from_text(text=prompt)]
                 
-                # 누적된 모든 파일을 Gemini 서버에 등록
                 if active_files:
                     for fname, fdata in active_files.items():
                         suffix = os.path.splitext(fname)[1]
@@ -192,14 +190,35 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서들에 대해
 
                 history_contents.append(types.Content(role="user", parts=current_parts))
 
-                response = client.models.generate_content(
-                    model="gemini-3.5-flash-lite",
-                    contents=history_contents,
-                    config=types.GenerateContentConfig(
-                        tools=[search_law, search_moef_interpretation],
-                        temperature=0.2,
-                    ),
-                )
+                # 503 과부하 대비: 주 모델 실패 시 예비 모델로 자동 전환 및 재시도
+                models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+                response = None
+                last_error = None
+
+                for model_name in models_to_try:
+                    for attempt in range(2):
+                        try:
+                            response = client.models.generate_content(
+                                model=model_name,
+                                contents=history_contents,
+                                config=types.GenerateContentConfig(
+                                    tools=[search_law, search_moef_interpretation],
+                                    temperature=0.2,
+                                ),
+                            )
+                            break
+                        except Exception as err:
+                            last_error = err
+                            if "503" in str(err) or "UNAVAILABLE" in str(err):
+                                time.sleep(2)
+                                continue
+                            else:
+                                raise err
+                    if response is not None:
+                        break
+
+                if response is None:
+                    raise last_error
                 
                 st.markdown(response.text)
                 current_session["messages"].append({"role": "assistant", "content": response.text})
