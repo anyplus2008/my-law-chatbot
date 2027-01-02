@@ -3,6 +3,8 @@ from google import genai
 from google.genai import types
 import requests
 import uuid
+import tempfile
+import os
 
 # 1. API 키 불러오기
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -52,9 +54,8 @@ if "chat_sessions" not in st.session_state:
 st.title("⚖️ 나만의 법령 검색 제미나이")
 st.caption("공공데이터포털 국가법령정보센터와 실시간으로 연결되어 있습니다.")
 
-# 왼쪽 사이드바: 새 질문 버튼 + 이전 질문 목록 + 파일 첨부
+# 왼쪽 사이드바
 with st.sidebar:
-    # [새 질문] 버튼
     if st.button("➕ 새 질문 시작하기", use_container_width=True):
         new_id = str(uuid.uuid4())
         st.session_state.chat_sessions[new_id] = {
@@ -67,7 +68,6 @@ with st.sidebar:
     st.divider()
     st.subheader("💬 이전 질문 목록")
     
-    # 저장된 질문방 목록 표시 (최신순)
     session_items = reversed(list(st.session_state.chat_sessions.items()))
     for session_id, session_data in session_items:
         col1, col2 = st.columns([0.82, 0.18])
@@ -81,7 +81,6 @@ with st.sidebar:
         with col2:
             if st.button("🗑️", key=f"del_{session_id}", help="대화 삭제"):
                 del st.session_state.chat_sessions[session_id]
-                # 방이 모두 삭제되면 새 방 자동 생성
                 if not st.session_state.chat_sessions:
                     new_id = str(uuid.uuid4())
                     st.session_state.chat_sessions[new_id] = {"title": "새 법령 검색", "messages": []}
@@ -109,11 +108,9 @@ for msg in current_session["messages"]:
 
 # 사용자 질문 입력창
 if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 물어보세요"):
-    # 첫 질문일 경우, 질문의 앞 14글자를 좌측 탭 제목으로 자동 설정
     if len(current_session["messages"]) == 0:
         current_session["title"] = prompt[:14] + ("..." if len(prompt) > 14 else "")
 
-    # 내 질문 저장 및 표시
     user_display = f"📎 [{uploaded_file.name}]\n\n{prompt}" if uploaded_file else prompt
     current_session["messages"].append({"role": "user", "content": user_display})
     with st.chat_message("user"):
@@ -122,38 +119,50 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
     # 제미나이 답변 생성 및 표시
     with st.chat_message("assistant"):
         with st.spinner("문서와 국가법령정보센터 데이터를 분석하는 중..."):
-            client = genai.Client(api_key=GEMINI_API_KEY)
-            
-            # 같은 질문방의 이전 대화 기록을 함께 구성하여 맥락 유지
-            history_contents = []
-            for m in current_session["messages"][:-1]:
-                role = "user" if m["role"] == "user" else "model"
-                history_contents.append(
-                    types.Content(role=role, parts=[types.Part.from_text(text=m["content"])])
-                )
-            
-            # 현재 질문 및 첨부파일 구성
-            current_parts = [types.Part.from_text(text=prompt)]
-            if uploaded_file is not None:
-                file_bytes = uploaded_file.getvalue()
-                current_parts.append(
-                    types.Part.from_bytes(
-                        data=file_bytes,
-                        mime_type=uploaded_file.type,
+            try:
+                client = genai.Client(api_key=GEMINI_API_KEY)
+                
+                # 이전 대화 기록 구성
+                history_contents = []
+                for m in current_session["messages"][:-1]:
+                    role = "user" if m["role"] == "user" else "model"
+                    history_contents.append(
+                        types.Content(role=role, parts=[types.Part.from_text(text=m["content"])])
                     )
-                )
-            history_contents.append(types.Content(role="user", parts=current_parts))
+                
+                # 현재 질문 및 첨부파일 구성 (대용량 PDF 지원을 위해 Files API 사용)
+                current_parts = [types.Part.from_text(text=prompt)]
+                uploaded_gemini_file = None
+                
+                if uploaded_file is not None:
+                    suffix = os.path.splitext(uploaded_file.name)[1]
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                        tmp.write(uploaded_file.getvalue())
+                        tmp_path = tmp.name
+                    
+                    uploaded_gemini_file = client.files.upload(file=tmp_path)
+                    os.remove(tmp_path)
+                    current_parts.append(uploaded_gemini_file)
 
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=history_contents,
-                config=types.GenerateContentConfig(
-                    tools=[search_law, search_moef_interpretation],
-                    temperature=0.2,
-                ),
-            )
-            st.markdown(response.text)
-            current_session["messages"].append({"role": "assistant", "content": response.text})
-            
-    # 좌측 사이드바 제목 업데이트를 위해 화면 새로고침
-    st.rerun()
+                history_contents.append(types.Content(role="user", parts=current_parts))
+
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=history_contents,
+                    config=types.GenerateContentConfig(
+                        tools=[search_law, search_moef_interpretation],
+                        temperature=0.2,
+                    ),
+                )
+                
+                # 업로드된 임시 파일 정리
+                if uploaded_gemini_file:
+                    client.files.delete(name=uploaded_gemini_file.name)
+
+                st.markdown(response.text)
+                current_session["messages"].append({"role": "assistant", "content": response.text})
+                st.rerun()
+
+            except Exception as e:
+                # 숨겨진 실제 오류 원인을 화면에 정확히 표시
+                st.error(f"상세 오류 내용: {repr(e)}")
