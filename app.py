@@ -4,6 +4,27 @@ from google.genai import types
 import uuid, tempfile, os, time
 from law_utils import create_law_tools, make_clean_docx, make_txt, load_chats_from_github, save_chats_to_github
 
+# ▼ 바로 이 위치에 비밀번호 로그인 잠금 코드를 넣으세요 ▼
+APP_PASSWORD = st.secrets.get("APP_PASSWORD", "")
+if APP_PASSWORD:
+    if "authenticated" not in st.session_state:
+        st.session_state.authenticated = False
+
+    if not st.session_state.authenticated:
+        st.title("🔒 나만의 법령·예규·심판례·판례 제미나이")
+        st.caption("허가된 사용자만 열람할 수 있습니다.")
+        with st.form("login_form"):
+            pw_input = st.text_input("비밀번호를 입력하세요", type="password")
+            submitted = st.form_submit_button("로그인", use_container_width=True)
+            if submitted:
+                if pw_input == APP_PASSWORD:
+                    st.session_state.authenticated = True
+                    st.rerun()
+                else:
+                    st.error("비밀번호가 올바르지 않습니다.")
+        st.stop()
+# ▲ 여기까지 비밀번호 코드 ▲
+
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 PUBLIC_DATA_API_KEY = st.secrets["PUBLIC_DATA_API_KEY"]
 LAW_OC_ID = st.secrets["LAW_OC_ID"]
