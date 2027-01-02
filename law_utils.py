@@ -96,10 +96,14 @@ def make_txt(title: str, messages: list) -> str:
     return "\n".join(lines)
 import json, base64
 
+def _gh_api_url(repo: str) -> str:
+    clean_repo = repo.replace("https://github.com", "").strip("/")
+    host = "api." + "github.com"
+    return f"https://{host}/repos/{clean_repo}/contents/chat_history.json"
+
 def load_chats_from_github(token: str, repo: str) -> dict:
     try:
-        base = "https://" + "https://github.com"
-        url = f"{base}{repo}/contents/chat_history.json"
+        url = _gh_api_url(repo)
         headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
         res = requests.get(url, headers=headers, timeout=10)
         if res.status_code == 200:
@@ -110,16 +114,14 @@ def load_chats_from_github(token: str, repo: str) -> dict:
     return {}
 
 def save_chats_to_github(token: str, repo: str, sessions: dict):
-    try:
-        base = "https://" + "https://github.com"
-        url = f"{base}{repo}/contents/chat_history.json"
-        headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
-        get_res = requests.get(url, headers=headers, timeout=10)
-        sha = get_res.json().get("sha") if get_res.status_code == 200 else None
-        encoded = base64.b64encode(json.dumps(sessions, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")
-        payload = {"message": "Update chat history", "content": encoded}
-        if sha:
-            payload["sha"] = sha
-        requests.put(url, headers=headers, json=payload, timeout=10)
-    except Exception:
-        pass
+    url = _gh_api_url(repo)
+    headers = {"Authorization": f"token {token}", "Accept": "application/vnd.github.v3+json"}
+    get_res = requests.get(url, headers=headers, timeout=10)
+    sha = get_res.json().get("sha") if get_res.status_code == 200 else None
+    encoded = base64.b64encode(json.dumps(sessions, ensure_ascii=False, indent=2).encode("utf-8")).decode("utf-8")
+    payload = {"message": "Update chat history", "content": encoded}
+    if sha:
+        payload["sha"] = sha
+    put_res = requests.put(url, headers=headers, json=payload, timeout=10)
+    if put_res.status_code not in (200, 201):
+        raise RuntimeError(f"GitHub 저장 실패 ({put_res.status_code}): {put_res.text}")
