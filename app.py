@@ -42,13 +42,19 @@ def search_moef_interpretation(keyword: str) -> str:
     response = requests.get(url, params=params)
     return response.text
 
-# 3. 대화 세션(질문방) 상태 초기화
+# 3. 대화 세션 및 누적 파일 상태 초기화
 if "chat_sessions" not in st.session_state:
     first_id = str(uuid.uuid4())
     st.session_state.chat_sessions = {
         first_id: {"title": "새 법령 검색", "messages": []}
     }
     st.session_state.current_session_id = first_id
+
+if "stored_files" not in st.session_state:
+    st.session_state.stored_files = {}  # {파일명: {"bytes": ..., "type": ...}}
+
+if "uploader_key" not in st.session_state:
+    st.session_state.uploader_key = 0
 
 # 4. 웹 화면(UI) 구성
 st.title("⚖️ 나만의 법령 검색 제미나이")
@@ -90,13 +96,40 @@ with st.sidebar:
                 st.rerun()
 
     st.divider()
-    st.header("📎 문서/이미지 첨부")
-    uploaded_file = st.file_uploader(
-        "분석할 파일을 올려주세요 (PDF, 이미지, TXT)", 
-        type=["pdf", "png", "jpg", "jpeg", "txt"]
+    st.header("📎 문서/이미지 누적 첨부")
+    
+    # 여러 번 나누어 올려도 계속 누적되는 업로더
+    new_files = st.file_uploader(
+        "파일을 선택하세요 (여러 번 추가 가능)", 
+        type=["pdf", "png", "jpg", "jpeg", "txt"],
+        accept_multiple_files=True,
+        key=f"uploader_{st.session_state.uploader_key}"
     )
-    if uploaded_file is not None:
-        st.success(f"첨부됨: {uploaded_file.name}")
+    
+    if new_files:
+        for f in new_files:
+            st.session_state.stored_files[f.name] = {
+                "bytes": f.getvalue(),
+                "type": f.type
+            }
+        st.session_state.uploader_key += 1
+        st.rerun()
+
+    # 현재 누적된 파일 목록 표시 및 개별/전체 삭제
+    if st.session_state.stored_files:
+        st.success(f"현재 첨부된 파일: 총 {len(st.session_state.stored_files)}개")
+        for fname in list(st.session_state.stored_files.keys()):
+            fcol1, fcol2 = st.columns([0.82, 0.18])
+            with fcol1:
+                st.caption(f"📄 {fname}")
+            with fcol2:
+                if st.button("❌", key=f"rm_file_{fname}", help="파일 제거"):
+                    del st.session_state.stored_files[fname]
+                    st.rerun()
+        
+        if st.button("첨부파일 전체 비우기", use_container_width=True):
+            st.session_state.stored_files = {}
+            st.rerun()
 
 # 현재 선택된 질문방 불러오기
 current_session = st.session_state.chat_sessions[st.session_state.current_session_id]
@@ -107,22 +140,28 @@ for msg in current_session["messages"]:
         st.markdown(msg["content"])
 
 # 사용자 질문 입력창
-if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 물어보세요"):
+if prompt := st.chat_input("궁금한 법령이나 첨부한 문서들에 대해 물어보세요"):
     if len(current_session["messages"]) == 0:
         current_session["title"] = prompt[:14] + ("..." if len(prompt) > 14 else "")
 
-    user_display = f"📎 [{uploaded_file.name}]\n\n{prompt}" if uploaded_file else prompt
+    active_files = st.session_state.stored_files
+    if active_files:
+        file_names = ", ".join(active_files.keys())
+        user_display = f"📎 **[{len(active_files)}개 파일 첨부]** ({file_names})\n\n{prompt}"
+    else:
+        user_display = prompt
+
     current_session["messages"].append({"role": "user", "content": user_display})
     with st.chat_message("user"):
         st.markdown(user_display)
 
     # 제미나이 답변 생성 및 표시
     with st.chat_message("assistant"):
-        with st.spinner("문서와 국가법령정보센터 데이터를 분석하는 중..."):
+        with st.spinner(f"첨부된 {len(active_files)}개 문서와 국가법령정보센터 데이터를 종합 분석 중..."):
+            uploaded_gemini_files = []
             try:
                 client = genai.Client(api_key=GEMINI_API_KEY)
                 
-                # 이전 대화 기록 구성
                 history_contents = []
                 for m in current_session["messages"][:-1]:
                     role = "user" if m["role"] == "user" else "model"
@@ -130,25 +169,26 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                         types.Content(role=role, parts=[types.Part.from_text(text=m["content"])])
                     )
                 
-                # 현재 질문 및 첨부파일 구성
                 current_parts = [types.Part.from_text(text=prompt)]
-                uploaded_gemini_file = None
                 
-                if uploaded_file is not None:
-                    suffix = os.path.splitext(uploaded_file.name)[1]
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                        tmp.write(uploaded_file.getvalue())
-                        tmp_path = tmp.name
-                    
-                    uploaded_gemini_file = client.files.upload(file=tmp_path)
-                    os.remove(tmp_path)
-                    
-                    current_parts.append(
-                        types.Part.from_uri(
-                            file_uri=uploaded_gemini_file.uri,
-                            mime_type=uploaded_file.type,
+                # 누적된 모든 파일을 Gemini 서버에 등록
+                if active_files:
+                    for fname, fdata in active_files.items():
+                        suffix = os.path.splitext(fname)[1]
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                            tmp.write(fdata["bytes"])
+                            tmp_path = tmp.name
+                        
+                        g_file = client.files.upload(file=tmp_path)
+                        os.remove(tmp_path)
+                        uploaded_gemini_files.append(g_file)
+                        
+                        current_parts.append(
+                            types.Part.from_uri(
+                                file_uri=g_file.uri,
+                                mime_type=fdata["type"],
+                            )
                         )
-                    )
 
                 history_contents.append(types.Content(role="user", parts=current_parts))
 
@@ -161,13 +201,15 @@ if prompt := st.chat_input("궁금한 법령이나 첨부한 문서에 대해 �
                     ),
                 )
                 
-                # 업로드된 임시 파일 정리
-                if uploaded_gemini_file:
-                    client.files.delete(name=uploaded_gemini_file.name)
-
                 st.markdown(response.text)
                 current_session["messages"].append({"role": "assistant", "content": response.text})
                 st.rerun()
 
             except Exception as e:
                 st.error(f"상세 오류 내용: {repr(e)}")
+            finally:
+                for g_file in uploaded_gemini_files:
+                    try:
+                        client.files.delete(name=g_file.name)
+                    except Exception:
+                        pass
